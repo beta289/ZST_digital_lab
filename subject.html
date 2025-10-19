@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Lectures</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="assets/style.css" rel="stylesheet">
+</head>
+<body class="bg-light">
+  <nav class="navbar navbar-expand-lg navbar-dark" style="background: linear-gradient(90deg,#6d28d9,#ec4899);">
+    <div class="container">
+      <a class="navbar-brand fw-bold" href="index.html">Tuition & Training Portal</a>
+    </div>
+  </nav>
+
+  <main class="container py-4">
+    <div id="breadcrumb" class="mb-3 small text-muted"></div>
+
+    <div class="d-flex justify-content-between align-items-start mb-3">
+      <div>
+        <h1 id="pageTitle" class="h4 mb-1"></h1>
+        <div id="subInfo" class="text-muted small"></div>
+      </div>
+      <div>
+        <a id="openPlaylistOnYT" class="btn btn-outline-primary me-2" target="_blank" rel="noopener">Open playlist on YouTube</a>
+        <button id="backBtn" class="btn btn-outline-secondary">Back</button>
+      </div>
+    </div>
+
+    <div class="row g-3">
+      <div class="col-md-8">
+        <div class="card p-3 mb-3">
+          <div id="playerArea" class="ratio ratio-16x9 bg-black text-white d-flex align-items-center justify-content-center">
+            <div id="playerPlaceholder" class="text-center">Select a lecture to play</div>
+          </div>
+        </div>
+
+        <div id="loading" class="text-muted mb-2"></div>
+      </div>
+
+      <aside class="col-md-4">
+        <div class="card p-3">
+          <h5 class="mb-3">Lectures</h5>
+          <div id="videoList" class="list-group" style="max-height:70vh; overflow:auto;"></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+
+  <script src="script.js"></script>
+  <script>
+    (async function () {
+      // Read query params
+      const params = new URLSearchParams(window.location.search);
+      const grade = params.get('grade');       // e.g. "10"
+      const subject = params.get('subject');   // e.g. "Math"
+      const voc = params.get('voc');           // e.g. "english" or "msoffice"
+
+      const breadcrumb = document.getElementById('breadcrumb');
+      const pageTitle = document.getElementById('pageTitle');
+      const subInfo = document.getElementById('subInfo');
+      const loading = document.getElementById('loading');
+      const videoListEl = document.getElementById('videoList');
+      const playerArea = document.getElementById('playerArea');
+      const openPlaylistOnYT = document.getElementById('openPlaylistOnYT');
+      const backBtn = document.getElementById('backBtn');
+
+      // Utility: safe set innerHTML
+      function setHTML(el, html) { el.innerHTML = html ?? ''; }
+
+      // Setup back button logic
+      backBtn.addEventListener('click', () => {
+        if (voc) {
+          // back to vocational listing
+          window.location.href = 'vocational.html';
+        } else if (grade) {
+          // back to the grade page
+          window.location.href = `grade.html?grade=${encodeURIComponent(grade)}`;
+        } else {
+          window.location.href = 'index.html';
+        }
+      });
+
+      // Breadcrumb
+      if (voc) {
+        setHTML(breadcrumb, `<a href="index.html">Home</a> » <a href="vocational.html">Vocational</a> » ${voc === 'english' ? 'English Spoken' : 'MS Office'}`);
+      } else if (grade && subject) {
+        const displayGrade = grade === '11' ? '11 (1st Year)' : grade === '12' ? '12 (2nd Year)' : grade + 'th Grade';
+        setHTML(breadcrumb, `<a href="index.html">Home</a> » <a href="grade.html?grade=${encodeURIComponent(grade)}">Class ${displayGrade}</a> » ${subject}`);
+      } else {
+        setHTML(breadcrumb, `<a href="index.html">Home</a>`);
+      }
+
+      // Main flow
+      try {
+        if (voc) {
+          // Vocational flow
+          if (!window.VOCATIONAL_MAP) {
+            setHTML(loading, 'VOCATIONAL_MAP not found in script. Make sure assets/script.js is loaded.');
+            return;
+          }
+          if (voc === 'english') {
+            pageTitle.textContent = window.VOCATIONAL_MAP.english.title || 'English Spoken Course';
+            subInfo.textContent = 'Vocational course — playlist(s) provided';
+            openPlaylistOnYT.style.display = 'none'; // for multiple playlists we hide the single playlist button
+            setHTML(loading, 'Loading English course videos...');
+            const pids = window.VOCATIONAL_MAP.english.playlistId || [];
+            const items = await window.fetchAllPlaylistVideos(pids);
+            setHTML(loading, `Loaded ${items.length} videos`);
+            renderVideoListAndPlayer(items);
+          } else if (voc === 'msoffice') {
+            pageTitle.textContent = window.VOCATIONAL_MAP.msoffice.title || 'MS Office';
+            subInfo.textContent = 'Vocational course — single demo video';
+            openPlaylistOnYT.style.display = 'none';
+            const vid = window.VOCATIONAL_MAP.msoffice.singleVideoId;
+            const items = [{ videoId: vid, title: 'MS Office - Demo Video', thumb: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg` }];
+            renderVideoListAndPlayer(items);
+          } else {
+            setHTML(loading, 'Unknown vocational course');
+          }
+          return;
+        }
+
+        // Grade + subject flow
+        if (!grade || !subject) {
+          setHTML(loading, 'No grade or subject specified in the URL.');
+          return;
+        }
+
+        pageTitle.textContent = `${subject} — Class ${grade}`;
+        subInfo.textContent = 'Videos loaded from provided playlists';
+
+        // Ensure helper functions exist
+        if (!window.getPlaylistIds || !window.fetchAllPlaylistVideos) {
+          setHTML(loading, 'Required functions not found. Make sure assets/script.js exports getPlaylistIds and fetchAllPlaylistVideos.');
+          return;
+        }
+
+        const pids = window.getPlaylistIds(grade, subject);
+        if (!pids || pids.length === 0) {
+          setHTML(loading, 'No playlist configured for this subject yet.');
+          openPlaylistOnYT.style.display = 'none';
+          return;
+        }
+
+        // Set Open on YouTube to the first playlist (useful for verification)
+        openPlaylistOnYT.style.display = '';
+        openPlaylistOnYT.href = `https://www.youtube.com/playlist?list=${pids[0]}`;
+
+        setHTML(loading, 'Loading playlist(s)...');
+        const items = await window.fetchAllPlaylistVideos(pids);
+        setHTML(loading, `Loaded ${items.length} videos`);
+        renderVideoListAndPlayer(items);
+      } catch (err) {
+        console.error(err);
+        setHTML(loading, 'Failed to load videos: ' + (err && err.message ? err.message : err));
+      }
+
+      // Render helper - display list and play first
+      function renderVideoListAndPlayer(items) {
+        videoListEl.innerHTML = '';
+        if (!items || items.length === 0) {
+          videoListEl.innerHTML = '<div class="text-muted">No videos found.</div>';
+          playerArea.innerHTML = '<div class="d-flex align-items-center justify-content-center text-muted">No video available</div>';
+          return;
+        }
+
+        items.forEach((v, i) => {
+          const a = document.createElement('a');
+          a.className = 'list-group-item list-group-item-action';
+          a.href = '#';
+          a.innerHTML = `<div class="d-flex gap-2">
+            <img src="${v.thumb || 'https://i.ytimg.com/vi/' + v.videoId + '/mqdefault.jpg'}" width="120" style="object-fit:cover" />
+            <div>
+              <div class="fw-bold">Lecture ${i + 1}</div>
+              <div class="small text-truncate" style="max-width:200px">${escapeHtml(v.title)}</div>
+            </div>
+          </div>`;
+          a.addEventListener('click', (e) => {
+            e.preventDefault();
+            playVideo(v.videoId, v.title);
+            // scroll player into view on small screens
+            if (window.innerWidth < 900) window.scrollTo({ top: 0, behavior: 'smooth' });
+          });
+          videoListEl.appendChild(a);
+        });
+
+        // auto play first
+        playVideo(items[0].videoId, items[0].title);
+      }
+
+      // Safe escaping
+      function escapeHtml(s) {
+        return String(s || '').replace(/[&<>"']/g, function (m) {
+          return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[m];
+        });
+      }
+
+      // Play video
+      function playVideo(videoId, title) {
+        playerArea.innerHTML = `<iframe src="https://www.youtube.com/embed/${videoId}" title="${escapeHtml(title)}" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen style="width:100%; height:100%; border:0"></iframe>`;
+      }
+    })();
+  </script>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
